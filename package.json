@@ -1,0 +1,32 @@
+{
+  "name": "aws-sam-mermaid",
+  "version": "0.1.0",
+  "description": "Generate a Mermaid diagram from an AWS SAM/CloudFormation template so you can see what a stack does at a glance.",
+  "keywords": [
+    "aws",
+    "sam",
+    "cloudformation",
+    "mermaid",
+    "diagram",
+    "serverless"
+  ],
+  "license": "MIT",
+  "type": "commonjs",
+  "bin": {
+    "sam-mermaid": "./bin/sam-mermaid.js"
+  },
+  "main": "./src/index.js",
+  "files": [
+    "bin",
+    "src"
+  ],
+  "engines": {
+    "node": ">=16"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "js-yaml": "^4.1.0"
+  }
+}

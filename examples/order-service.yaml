@@ -1,0 +1,140 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Example order-processing service used to exercise sam-mermaid:
+  an HTTP API in front of Lambda functions, a DynamoDB table with a
+  stream trigger, an SNS fan-out to SQS, an S3 upload trigger, and a
+  scheduled cleanup job.
+
+Globals:
+  Function:
+    Runtime: nodejs20.x
+    Timeout: 10
+    MemorySize: 256
+
+Resources:
+  OrdersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+      StreamSpecification:
+        StreamViewType: NEW_AND_OLD_IMAGES
+
+  OrderEventsTopic:
+    Type: AWS::SNS::Topic
+
+  OrderNotificationsQueue:
+    Type: AWS::SQS::Queue
+
+  UploadsBucket:
+    Type: AWS::S3::Bucket
+
+  CreateOrderFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: src/createOrder.handler
+      CodeUri: src/
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref OrdersTable
+          TOPIC_ARN: !Ref OrderEventsTopic
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref OrdersTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt OrderEventsTopic.TopicName
+      Events:
+        CreateOrder:
+          Type: Api
+          Properties:
+            Path: /orders
+            Method: post
+
+  GetOrderFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: src/getOrder.handler
+      CodeUri: src/
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref OrdersTable
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref OrdersTable
+      Events:
+        GetOrder:
+          Type: Api
+          Properties:
+            Path: /orders/{id}
+            Method: get
+
+  StreamProcessorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: src/streamProcessor.handler
+      CodeUri: src/
+      Policies:
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt OrderNotificationsQueue.QueueName
+      Environment:
+        Variables:
+          QUEUE_URL: !Ref OrderNotificationsQueue
+      Events:
+        OrdersStream:
+          Type: DynamoDB
+          Properties:
+            Stream: !GetAtt OrdersTable.StreamArn
+            StartingPosition: LATEST
+            BatchSize: 10
+
+  NotifyFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: src/notify.handler
+      CodeUri: src/
+      Events:
+        OrderEvent:
+          Type: SNS
+          Properties:
+            Topic: !Ref OrderEventsTopic
+        QueuedNotification:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt OrderNotificationsQueue.Arn
+
+  ProcessUploadFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: src/processUpload.handler
+      CodeUri: src/
+      Events:
+        Upload:
+          Type: S3
+          Properties:
+            Bucket: !Ref UploadsBucket
+            Events: s3:ObjectCreated:*
+
+  CleanupFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: src/cleanup.handler
+      CodeUri: src/
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref OrdersTable
+      Events:
+        Nightly:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 day)
+
+Outputs:
+  ApiUrl:
+    Description: Invoke URL for the Orders API
+    Value: !Sub 'https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/orders'
