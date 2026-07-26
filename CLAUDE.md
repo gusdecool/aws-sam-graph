@@ -4,10 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-`aws-sam-mermaid` (CLI name `sam-mermaid`) is a Node.js CLI that reads an AWS
-SAM/CloudFormation template and generates a Mermaid flowchart of the stack —
-what triggers what, and what each Lambda reads/writes. It's a static analysis
-over the parsed template, not a simulation.
+The `aws-sam-mermaid` npm package (CLI command `sam-graph`, entry point
+`bin/sam-graph.js`) is a Node.js CLI that reads an AWS SAM/CloudFormation
+template and generates a Mermaid flowchart of the stack — what triggers what,
+and what each Lambda reads/writes. It's a static analysis over the parsed
+template, not a simulation.
 
 ## Commands
 
@@ -16,7 +17,7 @@ npm install                              # install deps (only dependency: js-yam
 npm test                                 # run tests (node's built-in test runner)
 node --test test/buildGraph.test.js      # run a single test file
 node --test --test-name-pattern="creates an implicit API Gateway node" # run a single test by name
-node bin/sam-mermaid.js examples/order-service.yaml   # run the CLI against the example template
+node bin/sam-graph.js examples/order-service.yaml   # run the CLI against the example template
 ```
 
 There is no build step or linter configured — this is plain CommonJS Node
@@ -37,9 +38,9 @@ together in `src/index.js` (`generateMermaid`):
 
 2. **`src/buildGraph.js`** — turns the parsed template's `Resources` into a
    `{ nodes, edges }` graph (via the internal `GraphBuilder` class, which
-   also dedupes edges by `from=>to` key). Two passes over
-   `AWS::Serverless::Function`/`AWS::Lambda::Function` resources:
-   - **Pass 1 (explicit triggers)**: walks each function's `Events` block.
+   also dedupes edges by `from=>to` key). Three passes:
+   - **Pass 1 (explicit function triggers)**: walks each
+     `AWS::Serverless::Function`/`AWS::Lambda::Function`'s `Events` block.
      Api/HttpApi events resolve their `RestApiId`/`ApiId` ref, falling back
      to a shared synthetic "implicit" API node (`ServerlessRestApi` /
      `ServerlessHttpApi`) when absent — mirroring what SAM auto-creates.
@@ -47,12 +48,32 @@ together in `src/index.js` (`generateMermaid`):
      the edge source. Schedule/EventBridgeRule events get their own
      synthetic node per event (`${functionId}_${eventId}`) since they aren't
      separate template resources.
-   - **Pass 2 (inferred "uses" edges)**: runs `extractRefs` (see below) over
-     each function's whole `Properties` block and adds a dashed edge to any
-     resource referenced but not already connected by an explicit trigger
-     edge. IAM roles, Lambda layers, and `AWS::Lambda::Permission` are
-     excluded (`NOISY_TARGET_PREFIXES`) since they're plumbing, not data
-     flow.
+   - **Pass 2 (standalone `AWS::Events::Rule` resources)**: distinct from the
+     Schedule/EventBridgeRule shorthand in pass 1 — a top-level Rule resource
+     with its own `EventPattern`/`Targets`. A synthetic node
+     (`${ruleId}_pattern`, via `summarizeEventPattern`) summarizes what the
+     rule listens for and feeds into it; each `Targets[].Arn` it resolves to
+     gets its own outgoing edge (e.g. to an `AWS::Events::ApiDestination`).
+     Anything else a given target references (its invocation `RoleArn`, a
+     `DeadLetterConfig` queue, ...) is resolved and wired from *that target's
+     resource*, not the rule — a rule can fan out to several targets, each
+     with its own role/DLQ, so attributing them to the rule itself would be
+     wrong when they differ per target.
+   - **Pass 3 (inferred "uses" edges)**: runs `extractRefs` (see below) over
+     every resource's whole `Properties` block (a Rule's `Targets` are
+     excluded here — pass 2 already scoped their refs per-target above) and
+     adds a dashed edge to any resource referenced but not already connected
+     by an explicit edge from passes 1–2. Lambda layers and
+     `AWS::Lambda::Permission` are always excluded
+     (`NOISY_TARGET_PREFIXES`); `AWS::IAM::*` is only excluded when the
+     *source* is a Function (its own execution role is boilerplate every
+     function has) — an IAM role referenced by anything else is shown, since
+     that's a meaningful cross-service permission, not noise. Every "uses"
+     edge (here and the per-target ones in pass 2) is labeled with the
+     target's own CloudFormation type via `serviceLabel()` (e.g.
+     `AWS::SQS::Queue`) rather than a generic "uses" string or the target's
+     logical ID — the type is what tells you *what kind* of service is being
+     reached at a glance.
 
 3. **`src/refs.js`** (`extractRefs`) — recursively walks any property value
    and collects logical resource IDs referenced via `Ref`, `Fn::GetAtt`, or
@@ -72,7 +93,7 @@ together in `src/index.js` (`generateMermaid`):
    `flowchart` syntax. `SHAPES` maps the shape names from `resourceTypes.js`
    to Mermaid node syntax; edge style (`solid`/`dashed`) maps to `-->`/`-.->`.
 
-`bin/sam-mermaid.js` is the CLI entry point: hand-rolled arg parsing (no
+`bin/sam-graph.js` is the CLI entry point: hand-rolled arg parsing (no
 dependency), then calls `generateMermaid` and either prints the result
 (fenced in `` ```mermaid `` unless `--raw`) or writes it to `-o <file>`
 (fenced unless the extension is `.mmd`/`.mermaid`).
@@ -83,15 +104,27 @@ dependency), then calls `generateMermaid` and either prints the result
 - New explicit trigger (event source): add a `case` in the `switch` inside
   `buildGraph()` in `src/buildGraph.js`, plus a label in `eventLabel()`.
 - Inferred "uses" edges require no code changes for new resource types —
-  `extractRefs` already walks all properties generically. Only add to
-  `NOISY_TARGET_PREFIXES` if a type should be excluded from that pass.
+  `extractRefs` already walks all properties generically, and the edge label
+  (via `serviceLabel()`) is just the target's own `Type` string, so new types
+  pick this up automatically. Only add to `NOISY_TARGET_PREFIXES` if a type
+  should always be excluded from that pass regardless of source; if it should
+  only be excluded when referenced by a Function specifically, add a
+  source-type check instead (see the `AWS::IAM::` handling in pass 3).
 
 ## Testing
 
-`test/buildGraph.test.js` is the only test file, driven entirely against the
-fixture template `examples/order-service.yaml` (which is intentionally rich:
-implicit API events, all event source types, a Schedule event, and policy-
-template refs, so it exercises both graph-building passes plus the
-duplicate-edge-suppression logic). Prefer extending this fixture and its
-tests over adding a second fixture, unless testing something the current
-fixture structurally can't cover (e.g. JSON template parsing, `Fn::If`).
+Two fixture templates, one test file each:
+
+- `examples/order-service.yaml` / `test/buildGraph.test.js` — Lambda-centric:
+  implicit API events, all event source types, a Schedule event, and policy-
+  template refs, so it exercises pass 1 and pass 3 plus the duplicate-edge-
+  suppression logic.
+- `examples/event-bridge.yml` / `test/eventBridgeRule.test.js` — no Lambda
+  functions at all; a standalone `AWS::Events::Rule` fanning out to
+  `AWS::Events::ApiDestination` targets, each with its own `Connection`, a
+  shared IAM role, DLQs, and a CloudWatch Alarm watching the rule. Exercises
+  pass 2 and the non-Function side of pass 3 (IAM roles not suppressed).
+
+Prefer extending one of these fixtures/tests over adding a third, unless
+testing something neither can structurally cover (e.g. JSON template
+parsing, `Fn::If`).

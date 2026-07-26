@@ -7,8 +7,8 @@ const IMPLICIT_REST_API_ID = 'ServerlessRestApi';
 const IMPLICIT_HTTP_API_ID = 'ServerlessHttpApi';
 
 // Resource types that represent permissions/plumbing rather than data flow —
-// excluded from the generic "function uses X" pass to keep the diagram readable.
-const NOISY_TARGET_PREFIXES = ['AWS::IAM::', 'AWS::Serverless::LayerVersion', 'AWS::Lambda::Permission'];
+// excluded from the generic "uses" pass to keep the diagram readable.
+const NOISY_TARGET_PREFIXES = ['AWS::Serverless::LayerVersion', 'AWS::Lambda::Permission'];
 
 class GraphBuilder {
   constructor() {
@@ -47,6 +47,19 @@ function resolveSingleRef(value, resourceIds) {
   return refs.size > 0 ? [...refs][0] : null;
 }
 
+// Edge label for a resource-to-resource connection: the target's own
+// CloudFormation type (e.g. "AWS::SQS::Queue") reads more usefully than a
+// generic "uses" or a repeat of the target node's own logical ID.
+function serviceLabel(targetId, resources, fallback) {
+  const type = resources[targetId] && resources[targetId].Type;
+  return type || fallback;
+}
+
+function withoutTargets(props) {
+  const { Targets, ...rest } = props;
+  return rest;
+}
+
 function eventLabel(type, props) {
   switch (type) {
     case 'Api':
@@ -75,6 +88,25 @@ function eventLabel(type, props) {
     default:
       return type;
   }
+}
+
+/**
+ * Summarizes an `AWS::Events::Rule` EventPattern into a short label — the
+ * detail-type(s) if present (the common case for app-generated events),
+ * falling back to source(s), then a generic placeholder.
+ */
+function summarizeEventPattern(pattern) {
+  if (!pattern || typeof pattern !== 'object') return 'event pattern';
+
+  const detailType = pattern['detail-type'];
+  if (Array.isArray(detailType) && detailType.length > 0) return shorten(detailType.join(', '));
+  if (typeof detailType === 'string') return shorten(detailType);
+
+  const source = pattern.source;
+  if (Array.isArray(source) && source.length > 0) return shorten(source.join(', '));
+  if (typeof source === 'string') return shorten(source);
+
+  return 'event pattern';
 }
 
 /**
@@ -154,22 +186,81 @@ function buildGraph(template) {
     }
   }
 
-  // Second pass: infer "uses" relationships from anything a function's
-  // Properties reference (env vars, SAM policy templates, destinations, ...).
+  // Second pass: standalone AWS::Events::Rule resources (as opposed to the
+  // EventBridgeRule/Schedule shorthand under a Function's own Events block,
+  // handled above). A synthetic node summarizes what the rule listens for,
+  // feeding into the rule; each Target it invokes (resolved from `Arn`) gets
+  // its own edge out of the rule. Anything else a target references (its
+  // invocation role, a DeadLetterConfig queue, ...) is scoped to that specific
+  // target's resource, not the rule as a whole, since a rule can fan out to
+  // multiple targets each with their own role/DLQ.
+  for (const [id, resource] of Object.entries(resources)) {
+    if (!resource || typeof resource !== 'object') continue;
+    if (resource.Type !== 'AWS::Events::Rule') continue;
+
+    const props = resource.Properties || {};
+
+    if (props.EventPattern) {
+      const patternId = `${id}_pattern`;
+      const label = summarizeEventPattern(props.EventPattern);
+      g.addNode(patternId, label, null);
+      g.addEdge(patternId, id, label, 'solid');
+    }
+
+    const targets = Array.isArray(props.Targets) ? props.Targets : [];
+    for (const target of targets) {
+      if (!target || typeof target !== 'object') continue;
+      const targetId = resolveSingleRef(target.Arn, resourceIds);
+      if (!targetId) continue;
+
+      g.addEdge(id, targetId, serviceLabel(targetId, resources, target.Id ? String(target.Id) : 'target'), 'solid');
+
+      const targetIsFunction =
+        resources[targetId] &&
+        (resources[targetId].Type === 'AWS::Serverless::Function' || resources[targetId].Type === 'AWS::Lambda::Function');
+
+      for (const refId of extractRefs(target, resourceIds)) {
+        if (refId === targetId) continue;
+        const refType = resources[refId] && resources[refId].Type;
+        if (refType) {
+          if (NOISY_TARGET_PREFIXES.some((p) => refType.startsWith(p))) continue;
+          if (targetIsFunction && refType.startsWith('AWS::IAM::')) continue;
+        }
+        if (g.hasEdgeBetween(targetId, refId)) continue;
+        g.addEdge(targetId, refId, serviceLabel(refId, resources, 'uses'), 'dashed');
+      }
+    }
+  }
+
+  // Third pass: infer "uses" relationships from anything a resource's
+  // Properties reference (env vars, SAM policy templates, destinations,
+  // ApiDestination connections, alarm dimensions, ...) that isn't already
+  // wired up by an explicit edge above.
   for (const [id, resource] of Object.entries(resources)) {
     if (!resource || typeof resource !== 'object') continue;
     const type = resource.Type;
-    if (type !== 'AWS::Serverless::Function' && type !== 'AWS::Lambda::Function') continue;
+    const isFunction = type === 'AWS::Serverless::Function' || type === 'AWS::Lambda::Function';
 
     const props = resource.Properties || {};
-    const refs = extractRefs(props, resourceIds);
+    // Rule.Targets is scoped to each target's own resource in pass 2 above
+    // (a rule can fan out to several targets, each with its own role/DLQ) —
+    // excluded here so it isn't also attributed to the rule itself.
+    const scanProps = type === 'AWS::Events::Rule' ? withoutTargets(props) : props;
+    const refs = extractRefs(scanProps, resourceIds);
 
     for (const targetId of refs) {
       if (targetId === id) continue;
       const targetType = resources[targetId] && resources[targetId].Type;
-      if (targetType && NOISY_TARGET_PREFIXES.some((p) => targetType.startsWith(p))) continue;
+      if (targetType) {
+        if (NOISY_TARGET_PREFIXES.some((p) => targetType.startsWith(p))) continue;
+        // A function's own execution role is boilerplate every function has;
+        // an IAM role referenced by anything else (e.g. an EventBridge Rule
+        // target invoking an API destination) is a meaningful permission
+        // worth showing.
+        if (isFunction && targetType.startsWith('AWS::IAM::')) continue;
+      }
       if (g.hasEdgeBetween(id, targetId)) continue;
-      g.addEdge(id, targetId, 'uses', 'dashed');
+      g.addEdge(id, targetId, serviceLabel(targetId, resources, 'uses'), 'dashed');
     }
   }
 

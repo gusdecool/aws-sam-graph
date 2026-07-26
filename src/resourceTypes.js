@@ -26,8 +26,14 @@ const TYPE_META = {
   'AWS::SNS::Topic': { shape: 'hexagon', icon: '📢' },
   'AWS::SQS::Queue': { shape: 'hexagon', icon: '📥' },
 
-  'AWS::Events::Rule': { shape: 'rhombus', icon: '⏰' },
-  'AWS::Scheduler::Schedule': { shape: 'rhombus', icon: '⏰' },
+  'AWS::Events::Rule': { shape: 'rounded', icon: '⏰' },
+  'AWS::Scheduler::Schedule': { shape: 'rounded', icon: '⏰' },
+  'AWS::Events::ApiDestination': { shape: 'stadium', icon: '🎯' },
+  'AWS::Events::Connection': { shape: 'rounded', icon: '🔐' },
+
+  'AWS::CloudWatch::Alarm': { shape: 'rounded', icon: '🚨' },
+
+  'AWS::IAM::Role': { shape: 'rounded', icon: '🛡️' },
 
   'AWS::StepFunctions::StateMachine': { shape: 'subroutine', icon: '🔀' },
 
@@ -36,8 +42,8 @@ const TYPE_META = {
 
   'AWS::Kinesis::Stream': { shape: 'hexagon', icon: '🌊' },
 
-  'AWS::SecretsManager::Secret': { shape: 'rhombus', icon: '🔑' },
-  'AWS::SSM::Parameter': { shape: 'rhombus', icon: '🔑' },
+  'AWS::SecretsManager::Secret': { shape: 'rounded', icon: '🔑' },
+  'AWS::SSM::Parameter': { shape: 'rounded', icon: '🔑' },
 
   'AWS::CloudFront::Distribution': { shape: 'stadium', icon: '🌍' },
 };

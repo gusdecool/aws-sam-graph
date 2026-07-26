@@ -1,4 +1,4 @@
-# aws-sam-mermaid
+# AWS SAM Graph Generator
 
 Generate a [Mermaid](https://mermaid.js.org/) flowchart from an AWS SAM (or plain
 CloudFormation) template, so you can see what a stack actually does without
@@ -9,15 +9,17 @@ routes, S3/SNS/SQS/DynamoDB/Kinesis event sources, EventBridge schedules) and
 what each Lambda function reads/writes (via `Environment` variables and SAM
 policy templates like `DynamoDBCrudPolicy`), and renders it as a flowchart.
 
-> **Note:** not published to npm yet. Until then, run it from a clone of this
-> repo with `npx .` (or `node bin/sam-mermaid.js ...`) instead of
-> `npx aws-sam-mermaid`, or `npm link` to install the `sam-mermaid` command
-> globally.
-
 ## Usage
 
 ```bash
-npx aws-sam-mermaid template.yaml
+# format
+npx sam-graph <sam-template.yml>
+
+# example
+npx sam-graph template.yml
+
+# or if want to write to a file
+npx sam-graph template.yml -o template.mermaid
 ```
 
 This prints a ` ```mermaid ` fenced block to stdout — paste it straight into
@@ -25,18 +27,18 @@ a GitHub README, a Notion page, or the [Mermaid Live Editor](https://mermaid.liv
 
 ```bash
 # Write straight into a docs file (fenced automatically because of the .md extension)
-npx aws-sam-mermaid template.yaml -o ARCHITECTURE.md
+npx sam-graph template.yaml -o ARCHITECTURE.md
 
 # Write raw Mermaid syntax (no fence) to a .mmd file, e.g. for mermaid-cli
-npx aws-sam-mermaid template.yaml --raw -o diagram.mmd
+npx sam-graph template.yaml --raw -o diagram.mmd
 
 # Left-to-right instead of the default top-down layout
-npx aws-sam-mermaid template.yaml -d LR
+npx sam-graph template.yaml -d LR
 ```
 
 ```
 Usage:
-  sam-mermaid <template.yaml> [options]
+  sam-graph <template.yaml> [options]
 
 Options:
   -o, --output <file>     Write to a file instead of stdout.
@@ -55,17 +57,24 @@ Options:
   🌐 API Gateway, 🗄️ DynamoDB/RDS, 🪣 S3, 📢 SNS, 📥 SQS, ⏰ schedules/rules, 🔀
   Step Functions, ...). Unrecognized types still get a plain node so nothing
   is silently dropped.
-- **Solid edges**: explicit triggers, taken from each function's `Events`
-  block — API routes (with method + path), S3/SNS/SQS/DynamoDB
-  Stream/Kinesis event sources, and `Schedule`/`EventBridgeRule` events (which
-  get their own synthetic node per event, since they aren't separate
-  resources).
+- **Solid edges**: explicit triggers — taken from each function's `Events`
+  block (API routes with method + path, S3/SNS/SQS/DynamoDB Stream/Kinesis
+  event sources, and `Schedule`/`EventBridgeRule` events, which get their own
+  synthetic node per event since they aren't separate resources), and from a
+  standalone `AWS::Events::Rule`'s own `EventPattern`/`Targets` (a synthetic
+  node summarizes what the rule listens for, and each target it invokes —
+  e.g. an `AWS::Events::ApiDestination` — gets its own outgoing edge).
 - **Dashed "uses" edges**: inferred from `Ref` / `Fn::GetAtt` / `Fn::Sub`
-  references inside a function's `Properties` (env vars, SAM policy
+  references inside any resource's `Properties` (env vars, SAM policy
   templates like `DynamoDBCrudPolicy`/`SNSPublishMessagePolicy`, destination
-  configs, ...) that aren't already covered by an explicit trigger edge.
-  IAM roles and Lambda layers are excluded from this pass — they're
-  plumbing, not data flow.
+  configs, ApiDestination connections, CloudWatch Alarm dimensions, ...) that
+  aren't already covered by an explicit trigger edge. Labeled with the
+  target's CloudFormation type (e.g. `AWS::SQS::Queue`) so it's clear what
+  kind of service is being reached, not just its logical ID. Lambda layers
+  are always excluded from this pass; IAM roles are only excluded when
+  referenced by a Function (its own execution role is boilerplate every
+  function has) — an IAM role referenced by anything else, like the role an
+  EventBridge Rule target assumes to invoke an API destination, is shown.
 - API Gateway/HTTP API events without an explicit `RestApiId`/`ApiId` are
   drawn against a shared "implicit" API node (`ServerlessRestApi` /
   `ServerlessHttpApi`), matching what SAM auto-creates for you.
@@ -75,10 +84,11 @@ Both short-form YAML tags (`!Ref`, `!GetAtt`, `!Sub`, ...) and long-form
 short-form tags before graph-building, so both templates produce the same
 diagram.
 
-## Try it on the example template
+## Try it on the example templates
 
 ```bash
-node bin/sam-mermaid.js examples/order-service.yaml
+node bin/sam-graph.js examples/order-service.yaml
+node bin/sam-graph.js examples/event-bridge.yml
 ```
 
 ## Local development

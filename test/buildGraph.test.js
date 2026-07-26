@@ -62,11 +62,12 @@ test('creates a synthetic node per Schedule event', () => {
   assert.ok(edge(edges, 'CleanupFunction_Nightly', 'CleanupFunction'));
 });
 
-test('infers dashed "uses" edges from Policies/Environment refs not already wired by an event', () => {
+test('infers dashed "uses" edges from Policies/Environment refs not already wired by an event, labeled with the target service type', () => {
   const { edges } = buildGraph(parseTemplate(EXAMPLE));
   const usesTable = edge(edges, 'CreateOrderFunction', 'OrdersTable');
   assert.ok(usesTable);
   assert.equal(usesTable.style, 'dashed');
+  assert.equal(usesTable.label, 'AWS::DynamoDB::Table');
   assert.ok(edge(edges, 'CreateOrderFunction', 'OrderEventsTopic'));
   assert.ok(edge(edges, 'CleanupFunction', 'OrdersTable'));
 });
@@ -90,5 +91,5 @@ test('renders valid mermaid flowchart syntax', () => {
   assert.match(mermaid, /CreateOrderFunction\("λ CreateOrderFunction"\)/);
   assert.match(mermaid, /OrdersTable\[\("🗄️ OrdersTable"\)\]/);
   assert.match(mermaid, /-->\|"POST \/orders"\| CreateOrderFunction/);
-  assert.match(mermaid, /-\.->\|"uses"\| OrdersTable/);
+  assert.match(mermaid, /-\.->\|"AWS::DynamoDB::Table"\| OrdersTable/);
 });

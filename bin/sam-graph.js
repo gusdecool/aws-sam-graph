@@ -7,10 +7,10 @@ const { generateMermaid } = require('../src/index');
 const pkg = require('../package.json');
 
 const HELP = `
-sam-mermaid — generate a Mermaid diagram from an AWS SAM/CloudFormation template
+sam-graph — generate a Mermaid diagram from an AWS SAM/CloudFormation template
 
 Usage:
-  sam-mermaid <template.yaml> [options]
+  sam-graph <template.yaml> [options]
 
 Options:
   -o, --output <file>     Write to a file instead of stdout.
@@ -23,9 +23,9 @@ Options:
   -v, --version           Show the installed version.
 
 Examples:
-  npx sam-mermaid template.yaml
-  npx sam-mermaid template.yaml -o ARCHITECTURE.md
-  npx sam-mermaid template.yaml --raw -o diagram.mmd
+  npx sam-graph template.yaml
+  npx sam-graph template.yaml -o ARCHITECTURE.md
+  npx sam-graph template.yaml --raw -o diagram.mmd
 `;
 
 function parseArgs(argv) {

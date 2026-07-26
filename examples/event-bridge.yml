@@ -1,0 +1,169 @@
+AWSTemplateFormatVersion : '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Globals:
+  # default function us node20 with timeout 30 seconds and arch arm64
+  Function:
+    Runtime: nodejs20.x
+    Timeout: 30
+    Handler: index.handler
+    Architectures:
+      - arm64
+
+Parameters:
+  EventBusName:
+    Type: String
+    Description: The name of the event bus to send booking data to
+  PartnerApiUrl:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: The URL of the External API
+  PartnerApiKey:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: The API key for the External API
+  InternalApiUrl:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: Internal API URL for log
+  InternalApiKey:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: Internal API URL for log
+  RuleState:
+    Type: String
+    Description: The state enabled or disabled
+
+Resources:
+  PartnerDataTransferRule:
+    Type: AWS::Events::Rule
+    Properties:
+      EventBusName: !Ref EventBusName
+      Description: sending booking data to event bust
+      State: !Ref RuleState
+      EventPattern:
+        detail-type:
+          - "confirmed"
+          - "modified"
+          - "cancelled"
+        detail:
+          external_status: ["Booked", "Cancelled"]
+      Targets:
+        - Id: InternalApiDestination
+          Arn: !GetAtt InternalApiDestination.Arn
+          RoleArn: !GetAtt ApiRole.Arn
+          HttpParameters:
+            HeaderParameters:
+              Content-Type: "application/json"
+          InputTransformer:
+            InputPathsMap:
+              supplier_confirmation: $.detail.confirmation_number
+              status: $.detail.partner_status
+              customer_email: $.detail.driver.email
+            InputTemplate: |
+              {
+                "supplier_confirmation": "<supplier_confirmation>",
+                "status": "<status>",
+                "customer_email": "<customer_email>"
+              }
+          DeadLetterConfig:
+            Arn: !GetAtt InternalDLQ.Arn
+        - Id: PartnerApiDestination
+          Arn: !GetAtt PartnerApiDestination.Arn
+          RoleArn: !GetAtt ApiRole.Arn
+          HttpParameters:
+            HeaderParameters:
+              Content-Type: "application/json"
+          InputTransformer:
+            InputPathsMap:
+              supplier_confirmation: $.detail.confirmation_number
+              status: $.detail.partner_status
+              customer_email: $.detail.driver.email
+            InputTemplate: |
+              {
+                "supplier_confirmation": "<supplier_confirmation>",
+                "status": "<status>",
+                "customer_email": "<customer_email>"
+              }
+          DeadLetterConfig:
+            Arn: !GetAtt PartnerDLQ.Arn
+  InternalApiDestination:
+    Type: AWS::Events::ApiDestination
+    Properties:
+      Description: Internal API destination to log API request.
+      ConnectionArn: !GetAtt InternalAuthConnection.Arn # use same connection for both targets
+      InvocationEndpoint: !Ref InternalApiUrl
+      HttpMethod: POST
+  PartnerApiDestination:
+    Type: AWS::Events::ApiDestination
+    Properties:
+      Description: Partner API destination.
+      ConnectionArn: !GetAtt PartnerAuthConnection.Arn # use same connection for both targets
+      InvocationEndpoint: !Ref PartnerApiUrl
+      HttpMethod: POST
+  PartnerAuthConnection:
+    Type: AWS::Events::Connection
+    Properties:
+      Description: Connection credentials for Partner data transfer
+      AuthorizationType: API_KEY
+      AuthParameters:
+        ApiKeyAuthParameters:
+          ApiKeyName: 'x-Key'
+          ApiKeyValue: !Ref PartnerApiKey
+  InternalAuthConnection:
+    Type: AWS::Events::Connection
+    Properties:
+      Description: Connection credentials for partner data transfer
+      AuthorizationType: API_KEY
+      AuthParameters:
+        ApiKeyAuthParameters:
+          ApiKeyName: 'x-Api-Key'
+          ApiKeyValue: !Ref InternalApiKey
+  InternalDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      # use static name for CloudWatch alarm
+      QueueName: !Sub "${AWS::StackName}-Internal-dlq"
+      MessageRetentionPeriod: 1209600 # 14 days
+  PartnerDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      # use static name for CloudWatch alarm
+      QueueName: !Sub "${AWS::StackName}-deadletter"
+      MessageRetentionPeriod: 1209600 # 14 days
+  ApiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${AWS::StackName}-api-role"
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - events.amazonaws.com
+            Action:
+              - sts:AssumeRole
+      Path: /
+      Policies:
+        - PolicyName: !Sub "${AWS::StackName}-api-policy"
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - execute-api:Invoke
+                  - events:InvokeApiDestination
+                Resource: '*'
+  PartnerDataTransferRuleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-PartnerDataTransferRule-Alarm"
+      AlarmDescription: "Alarm for PartnerDataTransferRule"
+      MetricName: "FailedInvocations"
+      Namespace: "AWS/Events"
+      Statistic: "Sum"
+      Period: 900 # period 15 mins
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: "GreaterThanOrEqualToThreshold"
+      Dimensions:
+        - Name: "RuleName"
+          Value: !Ref PartnerDataTransferRule
+      AlarmActions:
+        - DevOpsSlackNotifications
