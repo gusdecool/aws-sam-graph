@@ -89,6 +89,6 @@ test('renders valid mermaid flowchart syntax', () => {
   assert.match(mermaid, /^flowchart LR/);
   assert.match(mermaid, /CreateOrderFunction\("λ CreateOrderFunction"\)/);
   assert.match(mermaid, /OrdersTable\[\("🗄️ OrdersTable"\)\]/);
-  assert.match(mermaid, /-->\|POST \/orders\| CreateOrderFunction/);
-  assert.match(mermaid, /-\.->\|uses\| OrdersTable/);
+  assert.match(mermaid, /-->\|"POST \/orders"\| CreateOrderFunction/);
+  assert.match(mermaid, /-\.->\|"uses"\| OrdersTable/);
 });

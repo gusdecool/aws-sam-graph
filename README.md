@@ -30,8 +30,8 @@ npx aws-sam-mermaid template.yaml -o ARCHITECTURE.md
 # Write raw Mermaid syntax (no fence) to a .mmd file, e.g. for mermaid-cli
 npx aws-sam-mermaid template.yaml --raw -o diagram.mmd
 
-# Top-down instead of the default left-to-right layout
-npx aws-sam-mermaid template.yaml -d TD
+# Left-to-right instead of the default top-down layout
+npx aws-sam-mermaid template.yaml -d LR
 ```
 
 ```
@@ -43,7 +43,7 @@ Options:
                            .mmd/.mermaid extension writes raw Mermaid syntax;
                            any other extension (e.g. .md) wraps it in a
                            ```mermaid fenced code block.
-  -d, --direction <dir>   Flowchart direction: TD, LR, RL, BT (default: LR).
+  -d, --direction <dir>   Flowchart direction: TD, LR, RL, BT (default: TD).
   --raw                   Print raw Mermaid syntax to stdout (no code fence).
   -h, --help              Show help.
   -v, --version           Show the installed version.

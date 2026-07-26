@@ -22,7 +22,7 @@ function renderNode(node) {
 
 function renderEdge(edge) {
   const arrow = edge.style === 'dashed' ? '-.->' : '-->';
-  const label = edge.label ? `|${escapeText(edge.label).replace(/\|/g, '/')}|` : '';
+  const label = edge.label ? `|"${escapeText(edge.label).replace(/\|/g, '/')}"|` : '';
   return `    ${edge.from} ${arrow}${label} ${edge.to}`;
 }
 
@@ -30,7 +30,7 @@ function renderEdge(edge) {
  * Renders a { nodes, edges } graph (see buildGraph.js) as Mermaid
  * `flowchart` syntax.
  */
-function toMermaid({ nodes, edges }, { direction = 'LR' } = {}) {
+function toMermaid({ nodes, edges }, { direction = 'TD' } = {}) {
   const lines = [`flowchart ${direction}`];
 
   for (const node of nodes.values()) {

@@ -17,7 +17,7 @@ Options:
                            .mmd/.mermaid extension writes raw Mermaid syntax;
                            any other extension (e.g. .md) wraps it in a
                            \`\`\`mermaid fenced code block.
-  -d, --direction <dir>   Flowchart direction: TD, LR, RL, BT (default: LR).
+  -d, --direction <dir>   Flowchart direction: TD, LR, RL, BT (default: TD).
   --raw                   Print raw Mermaid syntax to stdout (no code fence).
   -h, --help              Show this help.
   -v, --version           Show the installed version.
@@ -29,7 +29,7 @@ Examples:
 `;
 
 function parseArgs(argv) {
-  const args = { direction: 'LR', raw: false, output: null, file: null };
+  const args = { direction: 'TD', raw: false, output: null, file: null };
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
