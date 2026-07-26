@@ -1,5 +1,5 @@
 {
-  "name": "aws-sam-mermaid",
+  "name": "sam-graph",
   "version": "0.1.0",
   "description": "Generate a Mermaid diagram from an AWS SAM/CloudFormation template so you can see what a stack does at a glance.",
   "keywords": [
@@ -11,6 +11,15 @@
     "serverless"
   ],
   "license": "MIT",
+  "author": "Budi Arsana",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gusdecool/aws-sam-graph.git"
+  },
+  "homepage": "https://github.com/gusdecool/aws-sam-graph#readme",
+  "bugs": {
+    "url": "https://github.com/gusdecool/aws-sam-graph/issues"
+  },
   "type": "commonjs",
   "bin": {
     "sam-graph": "./bin/sam-graph.js"
@@ -24,7 +33,8 @@
     "node": ">=16"
   },
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "prepublishOnly": "npm test"
   },
   "dependencies": {
     "js-yaml": "^4.1.0"

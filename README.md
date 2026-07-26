@@ -1,5 +1,7 @@
 # AWS SAM Graph Generator
 
+![example](./aws-sam-graph-example.png)
+
 Generate a [Mermaid](https://mermaid.js.org/) flowchart from an AWS SAM (or plain
 CloudFormation) template, so you can see what a stack actually does without
 re-reading the whole YAML file.
